@@ -103,6 +103,14 @@ gfatools gfa2fa -s graph.gfa > out.stable.fa
 The output `out.stable.fa` will always include the initial reference `ref.fa`
 and may additionally add new segments diverged from the initial reference.
 
+To report mappings and newly detected query intervals without modifying the
+input graph, use:
+```sh
+minigraph -cxggs --ggen-gaf graph.gfa sample.fa > sample.novel.gaf
+```
+The output preserves each whole graph-chain GAF record. The `nv:Z` tag lists
+novel query subpaths in query coordinates and `nn:i` gives their count.
+
 ### <a name="callsv"></a>Calling structural variations
 
 A minigraph graph is composed of chains of bubbles with the reference as the

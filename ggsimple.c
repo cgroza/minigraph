@@ -104,9 +104,17 @@ int32_t mg_gc_index(void *km, int min_mapq, int min_map_len, int min_depth_len, 
  * Graph augmentation *
  **********************/
 
-void mg_ggsimple(void *km, const mg_ggopt_t *opt, gfa_t *g, int32_t n_seq, const mg_bseq1_t *seq, mg_gchains_t *const* gcs)
+static void mg_gchain_add_novel(void *km, mg_gchain_t *gc, int32_t qs, int32_t qe, int rev)
 {
-	int32_t t, i, j, *soff, *qoff, max_acnt, *sc, m_ovlp = 0, *ovlp = 0, n_ins, m_ins, n_inv;
+	mg_novel_t *p;
+	if (gc->n_novel == gc->m_novel) KEXPAND(km, gc->novel, gc->m_novel);
+	p = &gc->novel[gc->n_novel++];
+	p->qs = qs, p->qe = qe, p->rev = !!rev, p->dummy = 0;
+}
+
+void mg_ggsimple(void *km, const mg_ggopt_t *opt, gfa_t *g, int32_t n_seq, const mg_bseq1_t *seq, mg_gchains_t *const* gcs, int augment)
+{
+	int32_t t, i, j, *soff, *qoff, max_acnt, *sc, m_ovlp = 0, *ovlp = 0, n_ins, m_ins, n_inv, n_novel;
 	int32_t l_pseq, m_pseq;
 	uint64_t *meta;
 	mg_intv_t *sintv, *qintv;
@@ -120,7 +128,7 @@ void mg_ggsimple(void *km, const mg_ggopt_t *opt, gfa_t *g, int32_t n_seq, const
 	// extract poorly regions
 	m_pseq = l_pseq = 0, pseq = 0;
 	m_ins = n_ins = 0, ins = 0;
-	n_inv = 0;
+	n_inv = n_novel = 0;
 	KMALLOC(km, sc, max_acnt);
 	KMALLOC(km, meta, max_acnt);
 	for (t = 0; t < n_seq; ++t) {
@@ -255,6 +263,10 @@ void mg_ggsimple(void *km, const mg_ggopt_t *opt, gfa_t *g, int32_t n_seq, const
 					} else score = -1, mlen = 0, blen = pd > qd? pd : qd;
 					fprintf(stderr, "\nIS\t%d==%d\tnwcmp:%d\tmlen:%d\tblen:%d\n", pd, l_pseq, score, mlen, blen);
 				}
+				if (!augment) {
+					mg_gchain_add_novel(km, &gt->gc[i], I.coff[0], I.coff[1], is_inv);
+					++n_novel;
+				}
 				if (is_inv) { // turn one inversion to two events
 					gfa_ins_t I_inv[2];
 					I_inv[0].ctg = I_inv[1].ctg = I.ctg;
@@ -291,7 +303,7 @@ void mg_ggsimple(void *km, const mg_ggopt_t *opt, gfa_t *g, int32_t n_seq, const
 	kfree(km, soff); kfree(km, qoff);
 	kfree(km, sintv); kfree(km, qintv);
 
-	if (n_ins > 0) {
+	if (n_ins > 0 && augment) {
 		char **names, **seqs;
 		KMALLOC(km, names, n_seq);
 		KMALLOC(km, seqs, n_seq);
@@ -302,10 +314,15 @@ void mg_ggsimple(void *km, const mg_ggopt_t *opt, gfa_t *g, int32_t n_seq, const
 		kfree(km, ins);
 		kfree(km, names);
 		kfree(km, seqs);
+	} else {
+		kfree(km, ins);
 	}
-	if (mg_verbose >= 3)
+	if (mg_verbose >= 3 && augment)
 		fprintf(stderr, "[M::%s::%.3f*%.2f] inserted %d events, including %d inversions\n", __func__,
 				realtime() - mg_realtime0, cputime() / (realtime() - mg_realtime0), n_ins, n_inv);
+	else if (mg_verbose >= 3)
+		fprintf(stderr, "[M::%s::%.3f*%.2f] identified %d novel regions, including %d inversions\n", __func__,
+				realtime() - mg_realtime0, cputime() / (realtime() - mg_realtime0), n_novel, n_inv);
 }
 
 /**********************
@@ -389,9 +406,9 @@ static void gg_merge_seg(const ed_intv_t *intv, int32_t n_ss, mg_msseg_t *ss)
 	}
 }
 
-void mg_ggsimple_cigar(void *km, const mg_ggopt_t *opt, gfa_t *g, int32_t n_seq, const mg_bseq1_t *seq, mg_gchains_t *const* gcs)
+void mg_ggsimple_cigar(void *km, const mg_ggopt_t *opt, gfa_t *g, int32_t n_seq, const mg_bseq1_t *seq, mg_gchains_t *const* gcs, int augment)
 {
-	int32_t t, i, *soff, *qoff, max_acnt, m_ovlp = 0, *ovlp = 0, n_ins = 0, m_ins, n_inv;
+	int32_t t, i, *soff, *qoff, max_acnt, m_ovlp = 0, *ovlp = 0, n_ins = 0, m_ins, n_inv, n_novel;
 	int32_t l_pseq, m_pseq;
 	mg_intv_t *sintv, *qintv;
 	double a_dens;
@@ -404,7 +421,7 @@ void mg_ggsimple_cigar(void *km, const mg_ggopt_t *opt, gfa_t *g, int32_t n_seq,
 	// extract poorly regions
 	m_pseq = l_pseq = 0, pseq = 0;
 	m_ins = n_ins = 0, ins = 0;
-	n_inv = 0;
+	n_inv = n_novel = 0;
 	for (t = 0; t < n_seq; ++t) {
 		const mg_gchains_t *gt = gcs[t];
 		for (i = 0; i < gt->n_gc; ++i) {
@@ -516,6 +533,10 @@ void mg_ggsimple_cigar(void *km, const mg_ggopt_t *opt, gfa_t *g, int32_t n_seq,
 					fprintf(stderr, "\nIS\t%d==%d\tnwcmp:%d\tmlen:%d\tblen:%d\n", pd, l_pseq, score, mlen, blen);
 					//if (I.voff[0] == 2305301) { for (k = st; k < en; ++k) fprintf(stderr, "%d%c", intv[k].len, "MIDNSHP=XB"[intv[k].op]); fprintf(stderr, "\n"); }
 				}
+				if (!augment) {
+					mg_gchain_add_novel(km, &gt->gc[i], I.coff[0], I.coff[1], is_inv);
+					++n_novel;
+				}
 				if (is_inv) { // turn one inversion to two events
 					gfa_ins_t I_inv[2];
 					I_inv[0].ctg = I_inv[1].ctg = I.ctg;
@@ -552,7 +573,7 @@ void mg_ggsimple_cigar(void *km, const mg_ggopt_t *opt, gfa_t *g, int32_t n_seq,
 	kfree(km, soff); kfree(km, qoff);
 	kfree(km, sintv); kfree(km, qintv);
 
-	if (n_ins > 0) {
+	if (n_ins > 0 && augment) {
 		char **names, **seqs;
 		KMALLOC(km, names, n_seq);
 		KMALLOC(km, seqs, n_seq);
@@ -563,8 +584,13 @@ void mg_ggsimple_cigar(void *km, const mg_ggopt_t *opt, gfa_t *g, int32_t n_seq,
 		kfree(km, ins);
 		kfree(km, names);
 		kfree(km, seqs);
+	} else {
+		kfree(km, ins);
 	}
-	if (mg_verbose >= 3)
+	if (mg_verbose >= 3 && augment)
 		fprintf(stderr, "[M::%s::%.3f*%.2f] inserted %d events, including %d inversions\n", __func__,
 				realtime() - mg_realtime0, cputime() / (realtime() - mg_realtime0), n_ins, n_inv);
+	else if (mg_verbose >= 3)
+		fprintf(stderr, "[M::%s::%.3f*%.2f] identified %d novel regions, including %d inversions\n", __func__,
+				realtime() - mg_realtime0, cputime() / (realtime() - mg_realtime0), n_novel, n_inv);
 }

@@ -527,6 +527,7 @@ void mg_gchain_free(mg_gchains_t *gs)
 	km = gs->km;
 	for (i = 0; i < gs->n_gc; ++i) {
 		if (gs->gc[i].p) kfree(km, gs->gc[i].p);
+		if (gs->gc[i].novel) kfree(km, gs->gc[i].novel);
 		if (gs->gc[i].ds.ds) kfree(km, gs->gc[i].ds.ds);
 		if (gs->gc[i].ds.off) kfree(km, gs->gc[i].ds.off);
 	}

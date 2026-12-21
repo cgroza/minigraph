@@ -126,7 +126,10 @@ void mg_write_gaf(kstring_t *s, const gfa_t *g, const mg_gchains_t *gs, int32_t 
 	if ((gs == 0 || gs->n_gc == 0) && (flag&MG_M_SHOW_UNMAP)) {
 		mg_sprintf_lite(s, "%s", qname);
 		if ((flag&MG_M_FRAG_MERGE) && n_seg == 2 && s->l > 2 && s->s[s->l-1] == '1' && s->s[s->l-2] == '/') s->l -= 2;
-		mg_sprintf_lite(s, "\t%d\t0\t0\t*\t*\t0\t0\t0\t0\t0\t0\n", qlen);
+		mg_sprintf_lite(s, "\t%d\t0\t0\t*\t*\t0\t0\t0\t0\t0\t0", qlen);
+		if (flag & MG_M_NOVEL_TAG)
+			mg_sprintf_lite(s, "\tnv:Z:>%s:0-%d\tnn:i:1", qname, qlen);
+		mg_sprintf_lite(s, "\n");
 		return;
 	}
 	if (gs == 0) return;
@@ -247,6 +250,19 @@ void mg_write_gaf(kstring_t *s, const gfa_t *g, const mg_gchains_t *gs, int32_t 
 			} else {
 				mg_sprintf_lite(s, "%s", p->ds.ds);
 			}
+		}
+		if (flag & MG_M_NOVEL_TAG) {
+			mg_sprintf_lite(s, "\tnv:Z:");
+			if (p->n_novel == 0) {
+				mg_sprintf_lite(s, "*");
+			} else {
+				for (j = 0; j < p->n_novel; ++j) {
+					const mg_novel_t *r = &p->novel[j];
+					if (j > 0) mg_sprintf_lite(s, ",");
+					mg_sprintf_lite(s, "%c%s:%d-%d", "><"[r->rev], qname, r->qs, r->qe);
+				}
+			}
+			mg_sprintf_lite(s, "\tnn:i:%d", p->n_novel);
 		}
 		mg_sprintf_lite(s, "\n");
 		if ((mg_dbg_flag & MG_DBG_LCHAIN) || (flag & MG_M_WRITE_LCHAIN)) {

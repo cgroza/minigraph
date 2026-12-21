@@ -29,6 +29,7 @@
 #define MG_M_WRITE_MZ     0x1000000
 #define MG_M_SKIP_GCHECK  0x2000000
 #define MG_M_CIGAR        0x4000000
+#define MG_M_NOVEL_TAG    0x8000000
 
 #define MG_G_NONE         0
 #define MG_G_GGSIMPLE     1
@@ -37,6 +38,7 @@
 #define MG_G_CAL_COV      0x2
 #define MG_G_NO_INV       0x4
 #define MG_G_CALL         0x8
+#define MG_G_REPORT       0x10
 
 typedef struct { uint64_t x, y; } mg128_t;
 typedef struct { size_t n, m; mg128_t *a; } mg128_v;
@@ -118,6 +120,11 @@ typedef struct {
 } mg_cigar_t;
 
 typedef struct {
+	int32_t qs, qe;
+	uint32_t rev:1, dummy:31;
+} mg_novel_t;
+
+typedef struct {
 	int32_t len, n_off, *off;
 	char *ds;
 } mg_ds_t;
@@ -133,6 +140,8 @@ typedef struct {
 	uint32_t hash;
 	int32_t subsc, n_sub;
 	uint32_t mapq:8, flt:1, dummy:23;
+	int32_t n_novel, m_novel;
+	mg_novel_t *novel;
 	mg_cigar_t *p;
 	mg_ds_t ds;
 } mg_gchain_t;

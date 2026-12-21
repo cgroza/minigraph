@@ -49,6 +49,7 @@ static ko_longopt_t long_options[] = {
 	{ "call",         ko_no_argument,       327 },
 	{ "cap-calloc",   ko_required_argument, 328 },
 	{ "gdp-max-ed",   ko_required_argument, 329 },
+	{ "ggen-gaf",     ko_no_argument,       330 },
 	{ "no-kalloc",    ko_no_argument,       401 },
 	{ "dbg-qname",    ko_no_argument,       402 },
 	{ "dbg-lchain",   ko_no_argument,       403 },
@@ -166,6 +167,7 @@ int main(int argc, char *argv[])
 		else if (c == 327) gpt.flag |= MG_G_CALL, opt.flag |= MG_M_SKIP_GCHECK; // --call
 		else if (c == 328) opt.cap_kalloc = mm_parse_num(o.arg); // --cap-kalloc
 		else if (c == 329) opt.gdp_max_ed = mm_parse_num(o.arg); // --gdp-max-ed
+		else if (c == 330) gpt.algo = MG_G_GGSIMPLE, gpt.flag |= MG_G_REPORT; // --ggen-gaf
 		else if (c == 401) mg_dbg_flag |= MG_DBG_NO_KALLOC;   // --no-kalloc
 		else if (c == 402) mg_dbg_flag |= MG_DBG_QNAME;       // --dbg-qname
 		else if (c == 403) mg_dbg_flag |= MG_DBG_LCHAIN;      // --dbg-lchain
@@ -246,6 +248,7 @@ int main(int argc, char *argv[])
 		fprintf(fp_help, "    -D           skip self diagonal matches\n");
 		fprintf(fp_help, "  Graph generation:\n");
 		fprintf(fp_help, "    --ggen       perform incremental graph generation\n");
+		fprintf(fp_help, "    --ggen-gaf   report mappings and novel query subpaths in GAF without changing the graph\n");
 		fprintf(fp_help, "    -q INT       min mapping quality [%d]\n", gpt.min_mapq);
 		fprintf(fp_help, "    -l NUM       min alignment length [%d]\n", gpt.min_map_len);
 		fprintf(fp_help, "    -d NUM       min alignment length for depth calculation [%d]\n", gpt.min_depth_len);
@@ -281,7 +284,7 @@ int main(int argc, char *argv[])
 		ret = mg_ggen(g, argc - (o.ind + 1), (const char**)&argv[o.ind + 1], &ipt, &opt, &gpt, n_threads);
 	}
 
-	if ((gpt.algo != MG_G_NONE || (opt.flag & MG_M_CAL_COV)) && !(gpt.flag & MG_G_CALL))
+	if ((gpt.algo != MG_G_NONE || (opt.flag & MG_M_CAL_COV)) && !(gpt.flag & (MG_G_CALL|MG_G_REPORT)))
 		gfa_print(g, stdout, 0);
 	gfa_destroy(g);
 

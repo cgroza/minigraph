@@ -114,6 +114,16 @@ int mg_opt_check(const mg_idxopt_t *io, const mg_mapopt_t *mo, const mg_ggopt_t 
 			fprintf(stderr, "[ERROR]\033[1;31m the fragment-without-merge mode is not implemented\033[0m\n");
 		return -1;
 	}
+	if ((go->flag & MG_G_REPORT) && (go->flag & (MG_G_CALL|MG_G_CAL_COV))) {
+		if (mg_verbose >= 1)
+			fprintf(stderr, "[ERROR]\033[1;31m --ggen-gaf cannot be combined with --call or --cov\033[0m\n");
+		return -1;
+	}
+	if ((go->flag & MG_G_REPORT) && go->algo != MG_G_GGSIMPLE) {
+		if (mg_verbose >= 1)
+			fprintf(stderr, "[ERROR]\033[1;31m --ggen-gaf requires graph generation mode\033[0m\n");
+		return -1;
+	}
 	return 0;
 }
 

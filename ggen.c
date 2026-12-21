@@ -92,12 +92,42 @@ int mg_ggen_aug(gfa_t *g, int32_t n_fn, const char **fn, const mg_idxopt_t *ipt,
 		if ((gi = mg_index(g, ipt, n_threads, &opt)) == 0) return -1;
 		r = ggen_map(gi, &opt, fn[i], n_threads);
 		if (opt0->flag & MG_M_CIGAR)
-			mg_ggsimple_cigar(0, go, g, r->n_seq, r->seq, r->gcs);
+			mg_ggsimple_cigar(0, go, g, r->n_seq, r->seq, r->gcs, 1);
 		else
-			mg_ggsimple(0, go, g, r->n_seq, r->seq, r->gcs);
+			mg_ggsimple(0, go, g, r->n_seq, r->seq, r->gcs, 1);
 		mg_free_maprst(r);
 		mg_idx_destroy(gi);
 	}
+	return 0;
+}
+
+static int mg_ggen_report(gfa_t *g, int32_t n_fn, const char **fn, const mg_idxopt_t *ipt, const mg_mapopt_t *opt0, const mg_ggopt_t *go, int n_threads)
+{
+	int32_t i, j;
+	mg_mapopt_t opt = *opt0;
+	mg_idx_t *gi;
+	kstring_t str = {0,0,0};
+	opt.flag |= MG_M_NOVEL_TAG | MG_M_SHOW_UNMAP | MG_M_SKIP_GCHECK;
+	if ((gi = mg_index(g, ipt, n_threads, &opt)) == 0) return -1;
+	for (i = 0; i < n_fn; ++i) {
+		maprst_t *r = ggen_map(gi, &opt, fn[i], n_threads);
+		if (r == 0) {
+			free(str.s);
+			mg_idx_destroy(gi);
+			return -1;
+		}
+		if (opt.flag & MG_M_CIGAR)
+			mg_ggsimple_cigar(0, go, g, r->n_seq, r->seq, r->gcs, 0);
+		else
+			mg_ggsimple(0, go, g, r->n_seq, r->seq, r->gcs, 0);
+		for (j = 0; j < r->n_seq; ++j) {
+			mg_write_gaf(&str, g, r->gcs[j], 1, &r->seq[j].l_seq, r->seq[j].name, opt.flag, 0);
+			if (str.l) mg_err_fputs(str.s, stdout);
+		}
+		mg_free_maprst(r);
+	}
+	free(str.s);
+	mg_idx_destroy(gi);
 	return 0;
 }
 
@@ -142,6 +172,7 @@ int mg_ggen(gfa_t *g, int32_t n_fn, const char **fn, const mg_idxopt_t *ipt, con
 {
 	if (go->flag & MG_G_CALL) return mg_ggen_call(g, fn[0], ipt, opt, go, n_threads);
 	else if (go->flag & MG_G_CAL_COV) return mg_ggen_cov(g, n_fn, fn, ipt, opt, go, n_threads);
+	else if (go->flag & MG_G_REPORT) return mg_ggen_report(g, n_fn, fn, ipt, opt, go, n_threads);
 	else return mg_ggen_aug(g, n_fn, fn, ipt, opt, go, n_threads);
 }
 
