@@ -118,32 +118,156 @@ void mg_print_lchain(FILE *fp, const mg_idx_t *gi, int n_lc, const mg_lchain_t *
 	free(str.s);
 }
 
+static void gaf_cigar_push(void *km, mg64_v *c, int32_t op, int32_t len)
+{
+	if (len <= 0) return;
+	if (c->n > 0 && (c->a[c->n - 1]&0xf) == op) {
+		c->a[c->n - 1] += (uint64_t)len << 4;
+	} else {
+		if (c->n == c->m) {
+			c->m += (c->m>>1) + 16;
+			KREALLOC(km, c->a, c->m);
+		}
+		c->a[c->n++] = (uint64_t)len << 4 | op;
+	}
+}
+
+typedef struct {
+	int32_t i, off, q, p;
+} gaf_cigar_cursor_t;
+
+static int gaf_cigar_to(void *km, const mg_cigar_t *cigar, gaf_cigar_cursor_t *c, int32_t tq, int32_t tp, int emit, mg64_v *out)
+{
+	while (c->q != tq || c->p != tp) {
+		int32_t op, len, rem, take, cq, cp, dq = tq - c->q, dp = tp - c->p;
+		if (c->i >= cigar->n_cigar || dq < 0 || dp < 0) return -1;
+		op = cigar->cigar[c->i]&0xf;
+		len = cigar->cigar[c->i]>>4;
+		rem = len - c->off;
+		cq = op != 2, cp = op != 1;
+		take = rem;
+		if (cq && take > dq) take = dq;
+		if (cp && take > dp) take = dp;
+		if (take <= 0) return -1;
+		if (emit) gaf_cigar_push(km, out, op, take);
+		if (cq) c->q += take;
+		if (cp) c->p += take;
+		c->off += take;
+		if (c->off == len) ++c->i, c->off = 0;
+	}
+	return 0;
+}
+
+static int gaf_virtual_cigar(void *km, const mg_gchain_t *p, mg64_v *out)
+{
+	int32_t j;
+	gaf_cigar_cursor_t c;
+	if (p->p == 0) return -1;
+	out->n = 0;
+	c.i = c.off = 0, c.q = p->qs, c.p = p->ps;
+	for (j = 0; j < p->n_novel; ++j) {
+		const mg_novel_t *r = &p->novel[j];
+		if (r->ps < c.p || r->qs < c.q || r->pe < r->ps || r->qe < r->qs) return -1;
+		if (gaf_cigar_to(km, p->p, &c, r->qs, r->ps, 1, out) < 0) return -1;
+		if (gaf_cigar_to(km, p->p, &c, r->qe, r->pe, 0, out) < 0) return -1;
+		gaf_cigar_push(km, out, 7, r->qe - r->qs);
+	}
+	return gaf_cigar_to(km, p->p, &c, p->qe, p->pe, 1, out);
+}
+
+static void gaf_write_graph_slice(void *km, kstring_t *s, const gfa_t *g, const mg_gchains_t *gs, const mg_gchain_t *p,
+								  int32_t ps, int32_t pe, int32_t *plen)
+{
+	int32_t j, off = 0;
+	for (j = 0; j < p->cnt && ps < pe; ++j) {
+		const mg_llchain_t *q = &gs->lc[p->off + j];
+		const gfa_seg_t *seg = &g->seg[q->v>>1];
+		int32_t st = ps > off? ps - off : 0;
+		int32_t en = pe < off + seg->len? pe - off : seg->len;
+		if (st < en) {
+			int32_t sst, sen;
+			const char *name;
+			if (q->v&1)
+				sst = seg->len - en, sen = seg->len - st;
+			else
+				sst = st, sen = en;
+			if (seg->snid >= 0) {
+				name = g->sseq[seg->snid].name;
+				sst += seg->soff, sen += seg->soff;
+			} else name = seg->name;
+			mg_sprintf_km(km, s, "%c%s:%d-%d", "><"[q->v&1], (char*)name, sst, sen);
+			*plen += en - st;
+		}
+		off += seg->len;
+	}
+}
+
+static int32_t gaf_write_virtual_path(void *km, kstring_t *s, const gfa_t *g, const mg_gchains_t *gs, const mg_gchain_t *p, const char *qname)
+{
+	int32_t j, cur = p->ps, plen = 0;
+	for (j = 0; j < p->n_novel; ++j) {
+		const mg_novel_t *r = &p->novel[j];
+		if (r->ps < cur || r->pe < r->ps) continue;
+		gaf_write_graph_slice(km, s, g, gs, p, cur, r->ps, &plen);
+		if (r->qe > r->qs) {
+			mg_sprintf_km(km, s, ">q#%s:%d-%d", (char*)qname, r->qs, r->qe);
+			plen += r->qe - r->qs;
+		}
+		cur = r->pe;
+	}
+	gaf_write_graph_slice(km, s, g, gs, p, cur, p->pe, &plen);
+	return plen;
+}
+
 void mg_write_gaf(kstring_t *s, const gfa_t *g, const mg_gchains_t *gs, int32_t n_seg, const int32_t *qlens, const char *qname, uint64_t flag, void *km)
 {
 	int32_t i, j, qlen, rev_sign = 0;
+	mg64_v virtual_cigar = {0,0,0};
 	s->l = 0;
 	for (i = 0, qlen = 0; i < n_seg; ++i) qlen += qlens[i];
 	if ((gs == 0 || gs->n_gc == 0) && (flag&MG_M_SHOW_UNMAP)) {
 		mg_sprintf_lite(s, "%s", qname);
 		if ((flag&MG_M_FRAG_MERGE) && n_seg == 2 && s->l > 2 && s->s[s->l-1] == '1' && s->s[s->l-2] == '/') s->l -= 2;
-		mg_sprintf_lite(s, "\t%d\t0\t0\t*\t*\t0\t0\t0\t0\t0\t0", qlen);
 		if (flag & MG_M_NOVEL_TAG)
-			mg_sprintf_lite(s, "\tnv:Z:>%s:0-%d\tnn:i:1", qname, qlen);
+			mg_sprintf_lite(s, "\t%d\t0\t%d\t+\t>q#%s:0-%d\t%d\t0\t%d\t%d\t%d\t0\tcg:Z:%d=\tnv:Z:>q#%s:0-%d\tnn:i:1",
+						   qlen, qlen, qname, qlen, qlen, qlen, qlen, qlen, qlen, qname, qlen);
+		else
+			mg_sprintf_lite(s, "\t%d\t0\t0\t*\t*\t0\t0\t0\t0\t0\t0", qlen);
 		mg_sprintf_lite(s, "\n");
 		return;
 	}
 	if (gs == 0) return;
 	for (i = 0; i < gs->n_gc; ++i) {
 		const mg_gchain_t *p = &gs->gc[i];
-		int32_t sign_pos, compact;
+		const uint64_t *out_cigar = p->p? p->p->cigar : 0;
+		int32_t sign_pos, compact, n_out_cigar = p->p? p->p->n_cigar : 0;
+		int32_t out_mlen = p->p? p->p->mlen : p->mlen;
+		int32_t out_blen = p->p? p->p->blen : p->blen;
 		if (p->id != p->parent && !(flag&MG_M_PRINT_2ND)) continue;
 		if (p->cnt == 0) continue;
+		rev_sign = 0;
 		mg_sprintf_lite(s, "%s", qname);
 		if ((flag&MG_M_FRAG_MERGE) && n_seg == 2 && s->l > 2 && s->s[s->l-1] == '1' && s->s[s->l-2] == '/') s->l -= 2;
 		mg_sprintf_lite(s, "\t%d\t%d\t%d\t+\t", qlen, p->qs, p->qe);
 		assert(p->cnt > 0);
 		sign_pos = s->l - 2;
-		if (flag & MG_M_VERTEX_COOR) {
+		if (flag & MG_M_NOVEL_TAG) {
+			int32_t plen = gaf_write_virtual_path(km, s, g, gs, p, qname);
+			compact = 0;
+			mg_sprintf_lite(s, "\t%d\t0\t%d", plen, plen);
+			if (gaf_virtual_cigar(km, p, &virtual_cigar) == 0) {
+				out_cigar = virtual_cigar.a, n_out_cigar = virtual_cigar.n;
+				out_mlen = out_blen = 0;
+				for (j = 0; j < n_out_cigar; ++j) {
+					int32_t op = out_cigar[j]&0xf, len = out_cigar[j]>>4;
+					if (op == 7) out_mlen += len;
+					out_blen += len;
+				}
+			} else {
+				fprintf(stderr, "[W::%s] failed to generate a virtual CIGAR for \"%s\"\n", __func__, qname);
+				out_cigar = 0, n_out_cigar = 0;
+			}
+		} else if (flag & MG_M_VERTEX_COOR) {
 			compact = 0;
 			for (j = 0; j < p->cnt; ++j) {
 				const mg_llchain_t *q = &gs->lc[p->off + j];
@@ -187,7 +311,7 @@ void mg_write_gaf(kstring_t *s, const gfa_t *g, const mg_gchains_t *gs, int32_t 
 				if (!compact) mg_sprintf_lite(s, "%c%s:%d-%d", "><"[rev], g->sseq[last_pnid].name, st, en);
 			} else compact = 0;
 		}
-		if (compact) {
+		if ((flag & MG_M_NOVEL_TAG) == 0 && compact) {
 			int32_t rev = gs->lc[p->off].v&1;
 			const gfa_seg_t *t = &g->seg[gs->lc[rev? p->off + p->cnt - 1 : p->off].v>>1];
 			const gfa_sseq_t *ps = &g->sseq[t->snid];
@@ -199,11 +323,10 @@ void mg_write_gaf(kstring_t *s, const gfa_t *g, const mg_gchains_t *gs, int32_t 
 			} else {
 				mg_sprintf_lite(s, "%d\t%d", t->soff + p->ps, t->soff + p->pe);
 			}
-		} else mg_sprintf_lite(s, "\t%d\t%d\t%d", p->plen, p->ps, p->pe);
-		if (p->p) mg_sprintf_lite(s, "\t%d\t%d\t%d", p->p->mlen, p->p->blen, p->mapq);
-		else mg_sprintf_lite(s, "\t%d\t%d\t%d", p->mlen, p->blen, p->mapq);
+		} else if ((flag & MG_M_NOVEL_TAG) == 0) mg_sprintf_lite(s, "\t%d\t%d\t%d", p->plen, p->ps, p->pe);
+		mg_sprintf_lite(s, "\t%d\t%d\t%d", out_mlen, out_blen, p->mapq);
 		mg_sprintf_lite(s, "\ttp:A:%c", p->id == p->parent? 'P' : 'S');
-		if (p->p) mg_sprintf_lite(s, "\tNM:i:%d", p->p->blen - p->p->mlen);
+		if (out_cigar) mg_sprintf_lite(s, "\tNM:i:%d", out_blen - out_mlen);
 		mg_sprintf_lite(s, "\tcm:i:%d\ts1:i:%d\ts2:i:%d", p->n_anchor, p->score, p->subsc);
 		if (p->div >= 0.0f && p->div <= 1.0f) {
 			char buf[16];
@@ -215,16 +338,16 @@ void mg_write_gaf(kstring_t *s, const gfa_t *g, const mg_gchains_t *gs, int32_t 
 			mg_sprintf_lite(s, "\tql:B:i");
 			for (j = 0; j < n_seg; ++j) mg_sprintf_lite(s, ",%d", qlens[j]);
 		}
-		if (p->p) {
+		if (out_cigar) {
 			mg_sprintf_lite(s, "\tcg:Z:");
 			if (rev_sign)
-				for (j = p->p->n_cigar - 1; j >= 0; --j)
-					mg_sprintf_lite(s, "%d%c", (int32_t)(p->p->cigar[j]>>4), "MIDNSHP=XB"[p->p->cigar[j]&0xf]);
+				for (j = n_out_cigar - 1; j >= 0; --j)
+					mg_sprintf_lite(s, "%d%c", (int32_t)(out_cigar[j]>>4), "MIDNSHP=XB"[out_cigar[j]&0xf]);
 			else
-				for (j = 0; j < p->p->n_cigar; ++j)
-					mg_sprintf_lite(s, "%d%c", (int32_t)(p->p->cigar[j]>>4), "MIDNSHP=XB"[p->p->cigar[j]&0xf]);
+				for (j = 0; j < n_out_cigar; ++j)
+					mg_sprintf_lite(s, "%d%c", (int32_t)(out_cigar[j]>>4), "MIDNSHP=XB"[out_cigar[j]&0xf]);
 		}
-		if (p->ds.ds) {
+		if (p->ds.ds && !(flag & MG_M_NOVEL_TAG)) {
 			mg_sprintf_lite(s, "\tds:Z:");
 			if (rev_sign) {
 				const char *ds = p->ds.ds;
@@ -259,7 +382,7 @@ void mg_write_gaf(kstring_t *s, const gfa_t *g, const mg_gchains_t *gs, int32_t 
 				for (j = 0; j < p->n_novel; ++j) {
 					const mg_novel_t *r = &p->novel[j];
 					if (j > 0) mg_sprintf_lite(s, ",");
-					mg_sprintf_lite(s, "%c%s:%d-%d", "><"[r->rev], qname, r->qs, r->qe);
+					mg_sprintf_lite(s, "%cq#%s:%d-%d", "><"[r->rev], qname, r->qs, r->qe);
 				}
 			}
 			mg_sprintf_lite(s, "\tnn:i:%d", p->n_novel);
@@ -299,6 +422,7 @@ void mg_write_gaf(kstring_t *s, const gfa_t *g, const mg_gchains_t *gs, int32_t 
 							last = x;
 						}
 					}
+					kfree(km, virtual_cigar.a);
 				}
 				mg_sprintf_lite(s, "\n");
 			}

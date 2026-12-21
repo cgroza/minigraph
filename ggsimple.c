@@ -104,12 +104,12 @@ int32_t mg_gc_index(void *km, int min_mapq, int min_map_len, int min_depth_len, 
  * Graph augmentation *
  **********************/
 
-static void mg_gchain_add_novel(void *km, mg_gchain_t *gc, int32_t qs, int32_t qe, int rev)
+static void mg_gchain_add_novel(void *km, mg_gchain_t *gc, int32_t qs, int32_t qe, int32_t ps, int32_t pe, int rev)
 {
 	mg_novel_t *p;
 	if (gc->n_novel == gc->m_novel) KEXPAND(km, gc->novel, gc->m_novel);
 	p = &gc->novel[gc->n_novel++];
-	p->qs = qs, p->qe = qe, p->rev = !!rev, p->dummy = 0;
+	p->qs = qs, p->qe = qe, p->ps = ps, p->pe = pe, p->rev = !!rev, p->dummy = 0;
 }
 
 void mg_ggsimple(void *km, const mg_ggopt_t *opt, gfa_t *g, int32_t n_seq, const mg_bseq1_t *seq, mg_gchains_t *const* gcs, int augment)
@@ -264,7 +264,7 @@ void mg_ggsimple(void *km, const mg_ggopt_t *opt, gfa_t *g, int32_t n_seq, const
 					fprintf(stderr, "\nIS\t%d==%d\tnwcmp:%d\tmlen:%d\tblen:%d\n", pd, l_pseq, score, mlen, blen);
 				}
 				if (!augment) {
-					mg_gchain_add_novel(km, &gt->gc[i], I.coff[0], I.coff[1], is_inv);
+					mg_gchain_add_novel(km, &gt->gc[i], I.coff[0], I.coff[1], -1, -1, is_inv);
 					++n_novel;
 				}
 				if (is_inv) { // turn one inversion to two events
@@ -406,6 +406,33 @@ static void gg_merge_seg(const ed_intv_t *intv, int32_t n_ss, mg_msseg_t *ss)
 	}
 }
 
+static int32_t gg_project_query(const mg_gchain_t *gc, int32_t target, int32_t hint)
+{
+	int32_t j, q = gc->qs, p = gc->ps, best = -1, best_dist = INT32_MAX;
+	for (j = 0; j < gc->p->n_cigar && q <= target; ++j) {
+		int32_t op = gc->p->cigar[j]&0xf, len = gc->p->cigar[j]>>4;
+		int32_t cq = op != 2, cp = op != 1;
+		if (q == target) {
+			int32_t candidate = p, dist = abs(candidate - hint);
+			if (dist < best_dist) best = candidate, best_dist = dist;
+		}
+		if (!cq) {
+			if (q == target) {
+				int32_t candidate = hint < p? p : hint > p + len? p + len : hint;
+				int32_t dist = abs(candidate - hint);
+				if (dist < best_dist) best = candidate, best_dist = dist;
+			}
+		} else if (target >= q && target <= q + len) {
+			int32_t candidate = cp? p + (target - q) : p;
+			int32_t dist = abs(candidate - hint);
+			if (dist < best_dist) best = candidate, best_dist = dist;
+		}
+		if (cq) q += len;
+		if (cp) p += len;
+	}
+	return best >= 0? best : hint;
+}
+
 void mg_ggsimple_cigar(void *km, const mg_ggopt_t *opt, gfa_t *g, int32_t n_seq, const mg_bseq1_t *seq, mg_gchains_t *const* gcs, int augment)
 {
 	int32_t t, i, *soff, *qoff, max_acnt, m_ovlp = 0, *ovlp = 0, n_ins = 0, m_ins, n_inv, n_novel;
@@ -444,7 +471,7 @@ void mg_ggsimple_cigar(void *km, const mg_ggopt_t *opt, gfa_t *g, int32_t n_seq,
 
 			// get regions to insert
 			for (j = 0; j < n_ss; ++j) {
-				int32_t st, en, pd, k, n_ovlp, min_len, is_inv = 0, ls, le;
+				int32_t st, en, pd, k, n_ovlp, min_len, is_inv = 0, ls, le, ps, pe;
 				gfa_ins_t I;
 				ed_intv_t *is, *ie;
 
@@ -462,6 +489,8 @@ void mg_ggsimple_cigar(void *km, const mg_ggopt_t *opt, gfa_t *g, int32_t n_seq,
 				I.voff[1] = ie->vo + (ie->op != 1? ie->len : 0);
 				I.coff[0] = is->qo;
 				I.coff[1] = ie->qo + (ie->op != 2? ie->len : 0);
+				ps = gc->ps + is->po;
+				pe = gc->ps + ie->po + (ie->op != 1? ie->len : 0);
 				assert(I.voff[0] <= g->seg[I.v[0]>>1].len);
 				assert(I.voff[1] <= g->seg[I.v[1]>>1].len);
 
@@ -477,7 +506,14 @@ void mg_ggsimple_cigar(void *km, const mg_ggopt_t *opt, gfa_t *g, int32_t n_seq,
 				}
 
 				pd = ie->po + (ie->op != 1? ie->len : 0) - is->po;
-				pd -= gfa_ins_adj(g, opt->ggs_shrink_pen, &I, seq[t].seq);
+				{
+					int32_t voff0 = I.voff[0], voff1 = I.voff[1];
+					pd -= gfa_ins_adj(g, opt->ggs_shrink_pen, &I, seq[t].seq);
+					ps += I.voff[0] - voff0;
+					pe -= voff1 - I.voff[1];
+				}
+				ps = gg_project_query(gc, I.coff[0], ps);
+				pe = gg_project_query(gc, I.coff[1], pe);
 
 				min_len = pd > I.coff[1] - I.coff[0]? pd : I.coff[1] - I.coff[0];
 				if (I.coff[0] <= min_len || I.coff[1] >= seq[t].l_seq - min_len) continue; // test if the event is close to ends again
@@ -534,7 +570,7 @@ void mg_ggsimple_cigar(void *km, const mg_ggopt_t *opt, gfa_t *g, int32_t n_seq,
 					//if (I.voff[0] == 2305301) { for (k = st; k < en; ++k) fprintf(stderr, "%d%c", intv[k].len, "MIDNSHP=XB"[intv[k].op]); fprintf(stderr, "\n"); }
 				}
 				if (!augment) {
-					mg_gchain_add_novel(km, &gt->gc[i], I.coff[0], I.coff[1], is_inv);
+					mg_gchain_add_novel(km, &gt->gc[i], I.coff[0], I.coff[1], ps, pe, is_inv);
 					++n_novel;
 				}
 				if (is_inv) { // turn one inversion to two events

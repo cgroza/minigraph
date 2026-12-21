@@ -159,15 +159,21 @@ loaded into memory.
 .TP
 .B --ggen-gaf
 Map each query assembly to the current graph and report the mappings in GAF
-without augmenting or otherwise changing the graph. Each mapping has an
+without augmenting or otherwise changing the graph. Column 6 contains a
+virtual mixed path. Conserved intervals refer to paths in the input graph and
+novel intervals refer to synthetic
+.B q#queryName
+nodes that exist only in the GAF output. Each mapping also has an
 .B nv:Z
 tag listing novel query subpaths as comma-separated oriented intervals, for
 example
-.BR >query:1000-1250 .
+.BR >q#query:1000-1250 .
 The
 .B nn:i
 tag gives the number of listed intervals. An unmapped query is reported as one
-entirely novel interval. This option cannot be combined with
+entirely novel virtual node. Base alignment with
+.B -c
+is required. This option cannot be combined with
 .B --call
 or
 .BR --cov .

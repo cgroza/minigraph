@@ -124,6 +124,11 @@ int mg_opt_check(const mg_idxopt_t *io, const mg_mapopt_t *mo, const mg_ggopt_t 
 			fprintf(stderr, "[ERROR]\033[1;31m --ggen-gaf requires graph generation mode\033[0m\n");
 		return -1;
 	}
+	if ((go->flag & MG_G_REPORT) && !(mo->flag & MG_M_CIGAR)) {
+		if (mg_verbose >= 1)
+			fprintf(stderr, "[ERROR]\033[1;31m --ggen-gaf requires base alignment with -c\033[0m\n");
+		return -1;
+	}
 	return 0;
 }
 

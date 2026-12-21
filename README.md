@@ -108,8 +108,15 @@ input graph, use:
 ```sh
 minigraph -cxggs --ggen-gaf graph.gfa sample.fa > sample.novel.gaf
 ```
-The output preserves each whole graph-chain GAF record. The `nv:Z` tag lists
-novel query subpaths in query coordinates and `nn:i` gives their count.
+The output preserves each whole graph-chain GAF record and writes a virtual
+mixed path in column 6. Conserved intervals refer to paths in the input graph;
+novel intervals use synthetic `q#queryName` nodes, for example:
+```
+>chr1:1000-2000>q#sampleChr1:2500-2750>chr1:2000-3000
+```
+These synthetic nodes exist only in the GAF report; the input graph is not
+modified. The `nv:Z` tag lists the novel query subpaths and `nn:i` gives their
+count.
 
 ### <a name="callsv"></a>Calling structural variations
 

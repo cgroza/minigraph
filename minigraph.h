@@ -120,7 +120,7 @@ typedef struct {
 } mg_cigar_t;
 
 typedef struct {
-	int32_t qs, qe;
+	int32_t qs, qe, ps, pe;
 	uint32_t rev:1, dummy:31;
 } mg_novel_t;
 

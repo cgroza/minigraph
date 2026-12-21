@@ -248,7 +248,7 @@ int main(int argc, char *argv[])
 		fprintf(fp_help, "    -D           skip self diagonal matches\n");
 		fprintf(fp_help, "  Graph generation:\n");
 		fprintf(fp_help, "    --ggen       perform incremental graph generation\n");
-		fprintf(fp_help, "    --ggen-gaf   report mappings and novel query subpaths in GAF without changing the graph\n");
+		fprintf(fp_help, "    --ggen-gaf   report virtual mixed-path GAF without changing the graph (requires -c)\n");
 		fprintf(fp_help, "    -q INT       min mapping quality [%d]\n", gpt.min_mapq);
 		fprintf(fp_help, "    -l NUM       min alignment length [%d]\n", gpt.min_map_len);
 		fprintf(fp_help, "    -d NUM       min alignment length for depth calculation [%d]\n", gpt.min_depth_len);
