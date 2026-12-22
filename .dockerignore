@@ -1,0 +1,9 @@
+.git
+.DS_Store
+*.o
+minigraph
+*.gaf
+*.log
+*.tsv
+chm13v2.0.fa.gz
+test/*.gfa.gz
