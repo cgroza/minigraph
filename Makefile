@@ -5,7 +5,7 @@ INCLUDES=
 OBJS=		kalloc.o kthread.o algo.o sys.o gfa-base.o gfa-io.o gfa-aug.o gfa-bbl.o gfa-ed.o \
             sketch.o misc.o bseq.o options.o shortk.o miniwfa.o \
 			index.o lchain.o gchain1.o galign.o gcmisc.o map-algo.o cal_cov.o \
-			format.o gmap.o ggsimple.o ggen.o asm-call.o
+			format.o gmap.o ggsimple.o ggen.o asm-call.o gaf-call.o
 PROG=		minigraph
 LIBS=		-lz -lpthread -lm
 
@@ -46,6 +46,7 @@ gfa-base.o: gfa-priv.h gfa.h kstring.h khashl.h kalloc.h ksort.h
 gfa-bbl.o: gfa-priv.h gfa.h kalloc.h ksort.h kvec.h
 gfa-ed.o: gfa-priv.h gfa.h kalloc.h ksort.h khashl.h kdq.h kvec-km.h
 gfa-io.o: kstring.h gfa-priv.h gfa.h kseq.h
+gaf-call.o: gfa-priv.h gfa.h ggen.h minigraph.h bseq.h kstring.h
 ggen.o: kthread.h kalloc.h sys.h bseq.h ggen.h minigraph.h gfa.h mgpriv.h
 ggen.o: gfa-priv.h
 ggsimple.o: mgpriv.h minigraph.h gfa.h gfa-priv.h kalloc.h bseq.h algo.h

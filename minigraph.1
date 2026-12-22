@@ -184,6 +184,20 @@ Call the graph path in each bubble and output in a BED-based format:
   ctg  start  end  sourceNode  sinkNode  walk:strand:queryName:qStart:qEnd
 .RE
 .TP
+.B --call-gaf
+Call the graph path in each bubble by parsing a GAF produced with
+.BR "--ggen-gaf --vc" .
+The first six output columns are the same as
+.BR --call .
+A seventh column reports
+.BR known ,
+.BR divergent ,
+or
+.BR missing .
+An allele is divergent when its source-to-sink mixed walk contains a synthetic
+.B q#queryName
+node or a virtual graph transition absent from the input graph.
+.TP
 .BI -q \ INT
 Minimum mapping quality [5]
 .TP

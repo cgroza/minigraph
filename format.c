@@ -176,7 +176,7 @@ static int gaf_virtual_cigar(void *km, const mg_gchain_t *p, mg64_v *out)
 }
 
 static void gaf_write_graph_slice(void *km, kstring_t *s, const gfa_t *g, const mg_gchains_t *gs, const mg_gchain_t *p,
-								  int32_t ps, int32_t pe, int32_t *plen)
+								  int32_t ps, int32_t pe, int vertex_coor, int32_t *plen)
 {
 	int32_t j, off = 0;
 	for (j = 0; j < p->cnt && ps < pe; ++j) {
@@ -191,7 +191,9 @@ static void gaf_write_graph_slice(void *km, kstring_t *s, const gfa_t *g, const 
 				sst = seg->len - en, sen = seg->len - st;
 			else
 				sst = st, sen = en;
-			if (seg->snid >= 0) {
+			if (vertex_coor) {
+				name = seg->name;
+			} else if (seg->snid >= 0) {
 				name = g->sseq[seg->snid].name;
 				sst += seg->soff, sen += seg->soff;
 			} else name = seg->name;
@@ -202,20 +204,20 @@ static void gaf_write_graph_slice(void *km, kstring_t *s, const gfa_t *g, const 
 	}
 }
 
-static int32_t gaf_write_virtual_path(void *km, kstring_t *s, const gfa_t *g, const mg_gchains_t *gs, const mg_gchain_t *p, const char *qname)
+static int32_t gaf_write_virtual_path(void *km, kstring_t *s, const gfa_t *g, const mg_gchains_t *gs, const mg_gchain_t *p, const char *qname, int vertex_coor)
 {
 	int32_t j, cur = p->ps, plen = 0;
 	for (j = 0; j < p->n_novel; ++j) {
 		const mg_novel_t *r = &p->novel[j];
 		if (r->ps < cur || r->pe < r->ps) continue;
-		gaf_write_graph_slice(km, s, g, gs, p, cur, r->ps, &plen);
+		gaf_write_graph_slice(km, s, g, gs, p, cur, r->ps, vertex_coor, &plen);
 		if (r->qe > r->qs) {
 			mg_sprintf_km(km, s, ">q#%s:%d-%d", (char*)qname, r->qs, r->qe);
 			plen += r->qe - r->qs;
 		}
 		cur = r->pe;
 	}
-	gaf_write_graph_slice(km, s, g, gs, p, cur, p->pe, &plen);
+	gaf_write_graph_slice(km, s, g, gs, p, cur, p->pe, vertex_coor, &plen);
 	return plen;
 }
 
@@ -252,7 +254,7 @@ void mg_write_gaf(kstring_t *s, const gfa_t *g, const mg_gchains_t *gs, int32_t 
 		assert(p->cnt > 0);
 		sign_pos = s->l - 2;
 		if (flag & MG_M_NOVEL_TAG) {
-			int32_t plen = gaf_write_virtual_path(km, s, g, gs, p, qname);
+			int32_t plen = gaf_write_virtual_path(km, s, g, gs, p, qname, !!(flag & MG_M_VERTEX_COOR));
 			compact = 0;
 			mg_sprintf_lite(s, "\t%d\t0\t%d", plen, plen);
 			if (gaf_virtual_cigar(km, p, &virtual_cigar) == 0) {

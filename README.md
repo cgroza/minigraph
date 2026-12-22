@@ -150,6 +150,17 @@ strand of sample contig, the contig name, the approximate contig start and
 contig end. The number of lines in the file is the same as the number of lines
 in the output of `gfatools bubble`.
 
+Bubble alleles can also be called from a report-only GAF without remapping:
+```sh
+minigraph -cxggs --ggen-gaf --vc graph.gfa sample-asm.fa > sample.gaf
+minigraph --call-gaf graph.gfa sample.gaf > sample.call.bed
+```
+`--call-gaf` preserves the six existing `--call` columns and appends a seventh
+column: `known` for a walk present in the input graph, `divergent` for a mixed
+walk containing a synthetic `q#` node or virtual edge, and `missing` when no
+GAF mapping spans the bubble. The input GAF must use exact graph vertex names,
+as produced by `--ggen-gaf --vc`.
+
 ### <a name="svexample"></a>SV calling showcase (human MHC)
 
 The following example generates a graph for 61 humam MHC haplotypes and calls

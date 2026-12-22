@@ -39,6 +39,7 @@
 #define MG_G_NO_INV       0x4
 #define MG_G_CALL         0x8
 #define MG_G_REPORT       0x10
+#define MG_G_CALL_GAF     0x20
 
 typedef struct { uint64_t x, y; } mg128_t;
 typedef struct { size_t n, m; mg128_t *a; } mg128_v;

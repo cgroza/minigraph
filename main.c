@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "mgpriv.h"
+#include "ggen.h"
 #include "gfa-priv.h"
 #include "sys.h"
 #include "ketopt.h"
@@ -50,6 +51,7 @@ static ko_longopt_t long_options[] = {
 	{ "cap-calloc",   ko_required_argument, 328 },
 	{ "gdp-max-ed",   ko_required_argument, 329 },
 	{ "ggen-gaf",     ko_no_argument,       330 },
+	{ "call-gaf",     ko_no_argument,       331 },
 	{ "no-kalloc",    ko_no_argument,       401 },
 	{ "dbg-qname",    ko_no_argument,       402 },
 	{ "dbg-lchain",   ko_no_argument,       403 },
@@ -168,6 +170,7 @@ int main(int argc, char *argv[])
 		else if (c == 328) opt.cap_kalloc = mm_parse_num(o.arg); // --cap-kalloc
 		else if (c == 329) opt.gdp_max_ed = mm_parse_num(o.arg); // --gdp-max-ed
 		else if (c == 330) gpt.algo = MG_G_GGSIMPLE, gpt.flag |= MG_G_REPORT; // --ggen-gaf
+		else if (c == 331) gpt.flag |= MG_G_CALL_GAF; // --call-gaf
 		else if (c == 401) mg_dbg_flag |= MG_DBG_NO_KALLOC;   // --no-kalloc
 		else if (c == 402) mg_dbg_flag |= MG_DBG_QNAME;       // --dbg-qname
 		else if (c == 403) mg_dbg_flag |= MG_DBG_LCHAIN;      // --dbg-lchain
@@ -254,6 +257,7 @@ int main(int argc, char *argv[])
 		fprintf(fp_help, "    -d NUM       min alignment length for depth calculation [%d]\n", gpt.min_depth_len);
 		fprintf(fp_help, "    -L INT       min variant length [%d]\n", gpt.min_var_len);
 		fprintf(fp_help, "    --call       call the graph path in each bubble and output BED\n");
+		fprintf(fp_help, "    --call-gaf   call bubble alleles from --ggen-gaf --vc output\n");
 		fprintf(fp_help, "  Input/output:\n");
 		fprintf(fp_help, "    -t INT       number of threads [%d]\n", n_threads);
 		fprintf(fp_help, "    -o FILE      output mappings to FILE [stdout]\n");
@@ -277,14 +281,21 @@ int main(int argc, char *argv[])
 		fprintf(stderr, "[M::%s::%.3f*%.2f] loaded the graph from \"%s\"\n", __func__, realtime() - mg_realtime0, cputime() / (realtime() - mg_realtime0), argv[o.ind]);
 	}
 
-	if (gpt.algo == MG_G_NONE && !(gpt.flag & MG_G_CALL)) {
+	if (gpt.flag & MG_G_CALL_GAF) {
+		if (argc - o.ind != 2) {
+			fprintf(stderr, "[ERROR] --call-gaf requires one graph and one GAF input\n");
+			gfa_destroy(g);
+			return 1;
+		}
+		ret = mg_call_gaf(g, argv[o.ind + 1]);
+	} else if (gpt.algo == MG_G_NONE && !(gpt.flag & MG_G_CALL)) {
 		ret = mg_map_files(g, argc - (o.ind + 1), (const char**)&argv[o.ind + 1], &ipt, &opt, n_threads);
 	} else {
 		if (gpt.flag & MG_G_CALL) gfa_sort_ref_arc(g);
 		ret = mg_ggen(g, argc - (o.ind + 1), (const char**)&argv[o.ind + 1], &ipt, &opt, &gpt, n_threads);
 	}
 
-	if ((gpt.algo != MG_G_NONE || (opt.flag & MG_M_CAL_COV)) && !(gpt.flag & (MG_G_CALL|MG_G_REPORT)))
+	if ((gpt.algo != MG_G_NONE || (opt.flag & MG_M_CAL_COV)) && !(gpt.flag & (MG_G_CALL|MG_G_REPORT|MG_G_CALL_GAF)))
 		gfa_print(g, stdout, 0);
 	gfa_destroy(g);
 
