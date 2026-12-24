@@ -161,6 +161,23 @@ walk containing a synthetic `q#` node or virtual edge, and `missing` when no
 GAF mapping spans the bubble. The input GAF must use exact graph vertex names,
 as produced by `--ggen-gaf --vc`.
 
+To retain only alleles from a new `--call` result that have not been observed
+in a population, compare the graph walks with raw population call tables:
+```sh
+misc/filter-new-calls.py new-sample.bed population/*.bed > new-alleles.bed
+```
+The population may instead be one or more outputs from `mgutils.js merge`,
+including gzip-compressed files:
+```sh
+misc/filter-new-calls.py new-sample.bed population.merged.bed.gz \
+  > new-alleles.bed
+```
+All inputs must have been called against the same graph. Alleles are matched
+by bubble coordinates, source and sink vertices, and graph walk; contig names,
+query coordinates, and mapping strand are ignored. Missing calls (`.`) are
+not emitted. Novel rows are written unchanged to standard output, and summary
+counts are written to standard error.
+
 ### <a name="svexample"></a>SV calling showcase (human MHC)
 
 The following example generates a graph for 61 humam MHC haplotypes and calls
